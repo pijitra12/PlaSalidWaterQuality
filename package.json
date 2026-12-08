@@ -1,0 +1,12 @@
+{
+  "name": "pla-salid-water-quality",
+  "version": "1.0.0",
+  "description": "ระบบวัดคุณภาพน้ำบ่อปลาสลิด: เว็บแดชบอร์ด + แจ้งเตือน LINE (Blynk Cloud)",
+  "private": true,
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "test-line": "node line.js"
+  },
+  "engines": { "node": ">=18" }
+}

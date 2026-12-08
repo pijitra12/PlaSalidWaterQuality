@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ประวัติและกราฟ · ระบบวัดคุณภาพน้ำบ่อปลาสลิด</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main class="wrap">
+    <div class="page-title"><span id="pt"></span><h1>ประวัติและกราฟ</h1></div>
+    <p class="sub"><span id="period"></span> · แถบสีฟ้าอ่อนในกราฟคือช่วงค่าปกติ</p>
+
+    <div class="toolbar" id="ranges">
+      <button data-h="6">6 ชม.</button>
+      <button data-h="24" class="selected">24 ชม.</button>
+      <button data-h="72">3 วัน</button>
+      <button data-h="168">7 วัน</button>
+      <button data-h="720">30 วัน</button>
+      <button data-h="0">ทั้งหมด</button>
+      <button id="csv" style="margin-left:auto">ดาวน์โหลด CSV</button>
+    </div>
+
+    <div class="charts" id="charts"></div>
+
+    <section class="card" style="margin-top:16px">
+      <h3 style="margin-top:0">ตารางข้อมูล</h3>
+      <div class="table-wrap"><table id="table"></table></div>
+    </section>
+  </main>
+
+  <script src="recorded-data.js"></script>
+  <script src="icons.js"></script>
+  <script src="common.js"></script>
+  <script>
+    document.getElementById('pt').innerHTML = icon('chart', 56);
+    const COLORS = { ph: '#1a7fcc', orp: '#7c3aed', tur: '#a16207', tds: '#2563eb', temp: '#dc2626' };
+
+    // วาดกราฟเส้นด้วย SVG (ไม่ต้องใช้ไลบรารีภายนอก)
+    function lineChart(key, points, th) {
+      const W = 600, H = 220, L = 46, R = 12, T = 12, B = 28;
+      const pts = points.filter(p => p.v !== null && Number.isFinite(p.v));
+      if (pts.length < 2) return '<div class="empty">ข้อมูลยังไม่พอสำหรับวาดกราฟ</div>';
+      const ts = pts.map(p => p.t), vs = pts.map(p => p.v);
+      let lo = Math.min(...vs, th.min ?? Infinity), hi = Math.max(...vs, th.max ?? -Infinity);
+      if (lo === hi) { lo -= 1; hi += 1; }
+      const pad = (hi - lo) * 0.1; lo -= pad; hi += pad;
+      const t0 = Math.min(...ts), t1 = Math.max(...ts);
+      const x = t => L + ((t - t0) / (t1 - t0 || 1)) * (W - L - R);
+      const y = v => T + (1 - (v - lo) / (hi - lo)) * (H - T - B);
+
+      let svg = `<svg viewBox="0 0 ${W} ${H}" role="img">`;
+      // แถบเกณฑ์ปกติ
+      const bandTop = y(Math.min(th.max ?? hi, hi)), bandBot = y(Math.max(th.min ?? lo, lo));
+      if (th.min != null || th.max != null) svg += `<rect x="${L}" y="${bandTop}" width="${W - L - R}" height="${Math.max(0, bandBot - bandTop)}" fill="#e2f0fb"/>`;
+      // เส้นแกน Y
+      for (let i = 0; i <= 4; i++) {
+        const v = lo + ((hi - lo) * i) / 4, yy = y(v);
+        svg += `<line x1="${L}" x2="${W - R}" y1="${yy}" y2="${yy}" stroke="#e5ecea"/>`;
+        svg += `<text x="${L - 6}" y="${yy + 4}" font-size="11" text-anchor="end" fill="#5b7088">${fmt(key, v)}</text>`;
+      }
+      // แกน X
+      for (let i = 0; i <= 3; i++) {
+        const t = t0 + ((t1 - t0) * i) / 3;
+        const label = new Date(t).toLocaleString('th-TH', t1 - t0 > 86400e3 ? { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' } : { hour: '2-digit', minute: '2-digit' });
+        svg += `<text x="${x(t)}" y="${H - 8}" font-size="11" text-anchor="${i === 0 ? 'start' : i === 3 ? 'end' : 'middle'}" fill="#5b7088">${label}</text>`;
+      }
+      const d = pts.map((p, i) => `${i ? 'L' : 'M'}${x(p.t).toFixed(1)},${y(p.v).toFixed(1)}`).join('');
+      svg += `<path d="${d}" fill="none" stroke="${COLORS[key]}" stroke-width="2" vector-effect="non-scaling-stroke"/>`;
+      const last = pts[pts.length - 1];
+      svg += `<circle cx="${x(last.t)}" cy="${y(last.v)}" r="3.5" fill="${COLORS[key]}"/>`;
+      return svg + '</svg>';
+    }
+
+    let source = null; // { all: [...], thresholds, live }
+    let current = [];
+
+    // เลือกแหล่งข้อมูล: ข้อมูลสดจากระบบ ถ้ายังไม่มีใช้ข้อมูลที่บันทึกไว้
+    async function getSource() {
+      if (source) return source;
+      if (location.protocol !== 'file:') {
+        try {
+          const d = await api('/api/history?hours=100000');
+          if (d.data.length > 1) return (source = { all: d.data, thresholds: d.thresholds, live: true });
+        } catch { /* ใช้ข้อมูลที่บันทึกไว้ */ }
+      }
+      const th = JSON.parse(localStorage.getItem('thresholds') || 'null') || DEFAULT_THRESHOLDS;
+      return (source = { all: recordedHistory(), thresholds: th, live: false });
+    }
+
+    // ลดจำนวนจุดสำหรับวาดกราฟ (เฉลี่ยเป็นช่วง) เพื่อให้กราฟลื่น
+    function downsample(pts, max = 1500) {
+      if (pts.length <= max) return pts;
+      const size = Math.ceil(pts.length / max), out = [];
+      for (let i = 0; i < pts.length; i += size) {
+        const chunk = pts.slice(i, i + size).filter(p => p.v !== null);
+        if (chunk.length) out.push({ t: chunk[Math.floor(chunk.length / 2)].t, v: chunk.reduce((a, p) => a + p.v, 0) / chunk.length });
+      }
+      return out;
+    }
+
+    function stat(nums, k) {
+      let mn = Infinity, mx = -Infinity, sum = 0;
+      for (const v of nums) { if (v < mn) mn = v; if (v > mx) mx = v; sum += v; }
+      return `ต่ำสุด ${fmt(k, mn)} · สูงสุด ${fmt(k, mx)} · เฉลี่ย ${fmt(k, sum / nums.length)}`;
+    }
+
+    async function load(hours) {
+      const src = await getSource();
+      const keys = Object.keys(SENSOR_META);
+      const all = src.all;
+      if (!all.length) {
+        document.getElementById('charts').innerHTML = '<div class="card">ยังไม่มีข้อมูล</div>';
+        return;
+      }
+      const end = all[all.length - 1].t;
+      const data = Number(hours) ? all.filter(r => r.t >= end - hours * 3600e3) : all;
+      current = data;
+      document.getElementById('period').textContent =
+        `ข้อมูล ${thaiDate(data[0].t)} – ${thaiDate(end)} · ${data.length.toLocaleString('th-TH')} รายการ`;
+
+      document.getElementById('charts').innerHTML = keys.map(k => {
+        const s = SENSOR_META[k];
+        const pts = data.map(r => ({ t: r.t, v: isFault(k, r[k]) ? null : r[k] }));
+        const nums = pts.filter(p => p.v !== null).map(p => p.v);
+        return `<div class="card chart"><h3 style="display:flex;align-items:center;gap:8px">${icon(s.icon, 34)}${s.name} ${s.unit ? `(${s.unit})` : ''}</h3><div class="sub" style="margin:0 0 6px">${nums.length ? stat(nums, k) : ''}</div>${lineChart(k, downsample(pts), src.thresholds[k] || {})}</div>`;
+      }).join('');
+
+      const rows = data.slice().reverse().slice(0, 500);
+      document.getElementById('table').innerHTML =
+        `<thead><tr><th>เวลา</th>${keys.map(k => `<th>${SENSOR_META[k].label} ${SENSOR_META[k].unit}</th>`).join('')}</tr></thead>
+         <tbody>${rows.map(r => `<tr><td>${thaiTime(r.t)}</td>${keys.map(k => `<td class="num">${isFault(k, r[k]) ? '–' : fmt(k, r[k])}</td>`).join('')}</tr>`).join('')}</tbody>`;
+    }
+
+    function thaiDate(t) { return new Date(t).toLocaleDateString('th-TH', { day: 'numeric', month: 'short', year: 'numeric' }); }
+
+    // ดาวน์โหลดข้อมูลช่วงที่เลือกเป็น CSV (เปิดใน Excel ได้)
+    document.getElementById('csv').addEventListener('click', () => {
+      const lines = ['เวลา,pH,ORP (mV),ความขุ่น (%),TDS (ppm),อุณหภูมิ (°C)'];
+      for (const r of current) lines.push([new Date(r.t).toLocaleString('sv-SE'), r.ph, r.orp, r.tur, r.tds, r.temp].join(','));
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob(['\uFEFF' + lines.join('\n')], { type: 'text/csv' }));
+      a.download = 'water-quality.csv'; a.click();
+    });
+
+    document.getElementById('ranges').addEventListener('click', e => {
+      const b = e.target.closest('button'); if (!b || b.id === 'csv') return;
+      document.querySelectorAll('#ranges button[data-h]').forEach(x => x.classList.toggle('selected', x === b));
+      load(b.dataset.h);
+    });
+    load(24);
+  </script>
+</body>
+</html>

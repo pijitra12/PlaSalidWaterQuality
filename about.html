@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>เกี่ยวกับระบบ · ระบบวัดคุณภาพน้ำบ่อปลาสลิด</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main class="wrap">
+    <div class="page-title"><span id="pt"></span><h1>เกี่ยวกับระบบ</h1></div>
+    <p class="sub">ระบบตรวจวัดคุณภาพน้ำบ่อเลี้ยงปลาสลิดแบบอัตโนมัติ ส่งข้อมูลผ่านเครือข่าย 4G ทุก 10 นาที และแจ้งเตือนเข้า LINE เมื่อค่าผิดปกติ</p>
+
+    <section class="card">
+      <h3 style="margin-top:0">การไหลของข้อมูล</h3>
+      <svg class="diagram" viewBox="0 0 1000 230" font-family="inherit" font-size="15">
+        <defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#1a7fcc"/></marker></defs>
+        <g fill="#fff" stroke="#1a7fcc" stroke-width="2">
+          <rect x="10" y="20" width="170" height="190" rx="14"/>
+          <rect x="230" y="20" width="170" height="190" rx="14"/>
+          <rect x="450" y="60" width="150" height="110" rx="14"/>
+          <rect x="650" y="60" width="150" height="110" rx="14"/>
+          <rect x="850" y="20" width="140" height="80" rx="14"/>
+          <rect x="850" y="130" width="140" height="80" rx="14"/>
+        </g>
+        <g fill="#16365c" text-anchor="middle">
+          <text x="95" y="50" font-weight="700">Arduino Uno</text>
+          <text x="95" y="85">pH (A0)</text><text x="95" y="110">ORP (A2)</text><text x="95" y="135">ความขุ่น (A4)</text>
+          <text x="95" y="180" fill="#5b7088" font-size="13">ส่ง JSON เมื่อได้รับ 'R'</text>
+          <text x="315" y="50" font-weight="700">NodeMCU ESP8266</text>
+          <text x="315" y="85">TDS (A0)</text><text x="315" y="110">DS18B20 (D5)</text><text x="315" y="135">A7670E 4G</text>
+          <text x="315" y="180" fill="#5b7088" font-size="13">Deep sleep 10 นาที</text>
+          <text x="525" y="105" font-weight="700">Blynk Cloud</text><text x="525" y="132" fill="#5b7088" font-size="13">V0–V4</text>
+          <text x="725" y="105" font-weight="700">เว็บเซิร์ฟเวอร์</text><text x="725" y="132" fill="#5b7088" font-size="13">server.js</text>
+          <text x="920" y="65" font-weight="700">หน้าเว็บ</text>
+          <text x="920" y="175" font-weight="700">LINE</text>
+        </g>
+        <g stroke="#1a7fcc" stroke-width="2.5" marker-end="url(#a)" fill="none">
+          <path d="M180 115H226"/><path d="M400 115H446"/><path d="M600 115H646"/>
+          <path d="M800 100L846 65"/><path d="M800 130L846 165"/>
+        </g>
+        <g fill="#5b7088" font-size="12" text-anchor="middle">
+          <text x="204" y="105">Serial</text><text x="424" y="105">HTTP</text><text x="624" y="105">API</text>
+        </g>
+      </svg>
+    </section>
+
+    <section class="card" style="margin-top:16px">
+      <h3 style="margin-top:0">เซ็นเซอร์และ Virtual Pin</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Pin Blynk</th><th>ค่าที่วัด</th><th>บอร์ด / ขา</th><th>หน่วย</th><th>การประมวลผลในบอร์ด</th></tr></thead>
+          <tbody>
+            <tr><td>V0</td><td>pH</td><td>Arduino Uno / A0</td><td>–</td><td>เก็บ 10 ตัวอย่าง เรียงค่า ตัดค่าสูง-ต่ำทิ้ง แล้วเฉลี่ย 6 ค่ากลาง · ค่าคาลิเบรต 21.24</td></tr>
+            <tr><td>V1</td><td>ORP</td><td>Arduino Uno / A2</td><td>mV</td><td>เฉลี่ย 100 ตัวอย่างโดยตัด min/max · offset 22</td></tr>
+            <tr><td>V2</td><td>ความขุ่น</td><td>Arduino Uno / A4</td><td>%</td><td>แปลงค่า analog 0–700 เป็น 100–0 % (100% = ขุ่นมาก)</td></tr>
+            <tr><td>V3</td><td>TDS</td><td>NodeMCU / A0</td><td>ppm</td><td>ค่ามัธยฐาน 30 ตัวอย่าง ชดเชยอุณหภูมิ · K-factor 0.33</td></tr>
+            <tr><td>V4</td><td>อุณหภูมิ</td><td>NodeMCU / D5 (DS18B20)</td><td>°C</td><td>อ่านแบบ non-blocking · -999 = ไม่พบเซ็นเซอร์</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <div class="two" style="margin-top:16px">
+      <section class="card">
+        <h3 style="margin-top:0">รอบการทำงานของบอร์ด</h3>
+        <ol>
+          <li>NodeMCU ตื่นจาก deep sleep และรีเซ็ตโมเด็ม A7670E</li>
+          <li>รอสัญญาณเครือข่าย 4G (สูงสุด 60 วินาที)</li>
+          <li>ส่งตัวอักษร <code>R</code> ไปขอค่า pH / ORP / ความขุ่นจาก Arduino</li>
+          <li>อ่าน TDS และอุณหภูมิเอง</li>
+          <li>ส่งทั้ง 5 ค่าขึ้น Blynk ด้วย HTTP (ลองซ้ำ 3 ครั้ง)</li>
+          <li>สั่งโมเด็มเข้า Flight mode แล้วหลับ 10 นาที</li>
+        </ol>
+      </section>
+      <section class="card">
+        <h3 style="margin-top:0">สถานะระบบ</h3>
+        <div id="srv">กำลังโหลด…</div>
+      </section>
+    </div>
+  </main>
+
+  <script src="icons.js"></script>
+  <script src="common.js"></script>
+  <script>
+    document.getElementById('pt').innerHTML = icon('fish', 72);
+    const IC = { V0: 'dropGauge', V1: 'orp', V2: 'turbidity', V3: 'tds', V4: 'temp' };
+    document.querySelectorAll('tbody tr').forEach(tr => {
+      const c = tr.cells[0]; if (IC[c.textContent]) c.innerHTML = `<span style="display:inline-flex;align-items:center;gap:8px">${icon(IC[c.textContent], 36)}${c.textContent}</span>`;
+    });
+    api('/api/latest').then(d => {
+      const p = d.lastPoll;
+      document.getElementById('srv').innerHTML = `
+        <p>ชื่อบ่อ: <b>${escapeHtml(d.pondName)}</b></p>
+        <p>ตรวจข้อมูลใหม่ทุก ${d.pollMinutes} นาที</p>
+        <p>ตรวจครั้งล่าสุด: ${p.at ? thaiTime(p.at) : '–'} ${p.at ? (p.ok ? '<span class="pill ok">สำเร็จ</span>' : `<span class="pill warn">กำลังรอข้อมูล</span>`) : ''}</p>
+        <p>ข้อมูลล่าสุดจากบ่อ: ${d.latest ? thaiTime(d.latest.t) : 'ยังไม่มี'}</p>`;
+    }).catch(err => { document.getElementById('srv').textContent = 'ยังไม่มีข้อมูลสถานะในขณะนี้'; });
+  </script>
+</body>
+</html>

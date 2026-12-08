@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ตั้งค่าแจ้งเตือน · ระบบวัดคุณภาพน้ำบ่อปลาสลิด</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main class="wrap">
+    <div class="page-title"><span id="pt"></span><h1>การแจ้งเตือน LINE</h1></div>
+    <p class="sub">เมื่อค่าที่วัดได้ต่ำหรือสูงกว่าเกณฑ์ ระบบจะส่งข้อความเข้า LINE เว้นช่องว่างได้ถ้าไม่ต้องการเกณฑ์ด้านนั้น</p>
+
+    <div class="menu-tiles">
+      <button type="button" class="tile" id="tileOn">เปิดการแจ้งเตือน<span id="icOn"></span></button>
+      <button type="button" class="tile" id="tileOff">ปิดการแจ้งเตือน<span id="icOff"></span></button>
+    </div>
+
+    <div class="two">
+      <form class="card" id="form">
+        <div class="row head"><span>ค่าที่วัด</span><span>ต่ำสุด</span><span>สูงสุด</span></div>
+        <div id="rows"></div>
+        <div style="display:flex;flex-wrap:wrap;gap:16px;margin:16px 0">
+          <label class="inline"><input type="checkbox" id="enabled" checked> เปิดการแจ้งเตือน</label>
+          <label class="inline">แจ้งเรื่องเดิมซ้ำทุก <input type="number" id="cooldown" min="5" max="1440" style="width:90px"> นาที</label>
+        </div>
+        <label>รหัสผู้ดูแล
+          <input type="password" id="key" autocomplete="current-password" placeholder="ใส่รหัสผู้ดูแลเพื่อบันทึก">
+        </label>
+        <div style="display:flex;gap:8px;margin-top:14px;flex-wrap:wrap">
+          <button type="submit" class="primary">บันทึกเกณฑ์</button>
+          <button type="button" id="reset">คืนค่าแนะนำสำหรับปลาสลิด</button>
+          <button type="button" id="test">ทดสอบส่ง LINE</button>
+        </div>
+        <div class="msg" id="msg"></div>
+      </form>
+
+      <section class="card">
+        <h3 style="margin-top:0">ตัวอย่างข้อความที่จะได้รับใน LINE</h3>
+        <p class="sub" style="margin:0 0 12px">เมื่อค่าใดออกนอกเกณฑ์ ระบบจะส่งรายงานคุณภาพน้ำพร้อมบอกว่าค่าไหนต้องดูแล และจะไม่ส่งเรื่องเดิมซ้ำถี่เกินไป</p>
+        <img src="img/line-alert-example.png" alt="ตัวอย่างการแจ้งเตือนใน LINE" style="width:100%;max-width:380px;border-radius:12px;display:block;margin:0 auto">
+      </section>
+    </div>
+  </main>
+
+  <script src="icons.js"></script>
+  <script src="common.js"></script>
+  <script>
+    const LABELS = { ph: 'pH', orp: 'ORP (mV)', tur: 'ความขุ่น (%)', tds: 'TDS (ppm)', temp: 'อุณหภูมิ (°C)' };
+    const RECOMMENDED = {
+      ph: { min: 6.5, max: 8.5 }, orp: { min: 100, max: 500 }, tur: { min: null, max: 70 },
+      tds: { min: null, max: 1000 }, temp: { min: 25, max: 32 },
+    };
+    document.getElementById('pt').innerHTML = icon('line', 56);
+    document.getElementById('icOn').innerHTML = icon('clockOn', 110);
+    document.getElementById('icOff').innerHTML = icon('clockOff', 110);
+    const keyInput = document.getElementById('key');
+    function markTiles() {
+      const on = document.getElementById('enabled').checked;
+      document.getElementById('tileOn').classList.toggle('on-active', on);
+      document.getElementById('tileOff').classList.toggle('off-active', !on);
+    }
+    keyInput.value = sessionStorage.getItem('adminKey') || '';
+
+    function show(text, ok) {
+      const m = document.getElementById('msg');
+      m.textContent = text; m.className = `msg show ${ok ? 'ok' : 'err'}`;
+    }
+    function fill(th) {
+      document.getElementById('rows').innerHTML = Object.keys(LABELS).map(k => `
+        <div class="row"><span>${LABELS[k]}</span>
+          <input type="number" step="any" name="${k}.min" value="${th[k]?.min ?? ''}">
+          <input type="number" step="any" name="${k}.max" value="${th[k]?.max ?? ''}">
+        </div>`).join('');
+    }
+    function headers() {
+      sessionStorage.setItem('adminKey', keyInput.value);
+      return { 'Content-Type': 'application/json', 'X-Admin-Key': keyInput.value };
+    }
+
+    api('/api/settings').then(s => {
+      fill(s.thresholds);
+      document.getElementById('enabled').checked = s.alertsEnabled;
+      document.getElementById('cooldown').value = s.cooldownMinutes;
+      markTiles();
+      if (!s.adminConfigured) show('ยังไม่ได้ตั้งรหัสผู้ดูแลของระบบ', false);
+    }).catch(() => { fill(RECOMMENDED); markTiles(); });
+
+    document.getElementById('form').addEventListener('submit', async e => {
+      e.preventDefault();
+      const thresholds = {};
+      for (const k of Object.keys(LABELS)) {
+        const f = n => document.querySelector(`[name="${k}.${n}"]`).value;
+        thresholds[k] = { min: f('min'), max: f('max') };
+      }
+      try {
+        await api('/api/settings', { method: 'POST', headers: headers(), body: JSON.stringify({
+          thresholds,
+          alertsEnabled: document.getElementById('enabled').checked,
+          cooldownMinutes: document.getElementById('cooldown').value,
+        }) });
+        show('บันทึกเรียบร้อย', true);
+      } catch (err) { show(err instanceof TypeError || location.protocol === 'file:' ? 'ยังบันทึกไม่ได้ในขณะนี้' : err.message, false); }
+    });
+    document.getElementById('enabled').addEventListener('change', markTiles);
+    for (const [id, val] of [['tileOn', true], ['tileOff', false]]) {
+      document.getElementById(id).addEventListener('click', () => {
+        document.getElementById('enabled').checked = val; markTiles();
+        document.getElementById('form').requestSubmit();
+      });
+    }
+    document.getElementById('reset').addEventListener('click', () => { fill(RECOMMENDED); show('ใส่ค่าแนะนำแล้ว กด "บันทึกเกณฑ์" เพื่อใช้งาน', true); });
+    document.getElementById('test').addEventListener('click', async () => {
+      try { await api('/api/test-line', { method: 'POST', headers: headers() }); show('ส่งข้อความทดสอบแล้ว ตรวจดูใน LINE', true); }
+      catch (err) { show(err instanceof TypeError || location.protocol === 'file:' ? 'ยังส่งไม่ได้ในขณะนี้' : err.message, false); }
+    });
+  </script>
+</body>
+</html>
